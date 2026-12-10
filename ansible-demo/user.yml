@@ -6,3 +6,5 @@
       user:
         name: "{{ user }}"
         state: present
+      become: true
+      debugger: always
