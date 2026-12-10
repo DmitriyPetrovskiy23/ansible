@@ -4,6 +4,5 @@
   tasks:
     - name: Create user
       user:
-        name: alaricode3
+        name: "{{ user }}"
         state: present
-      become: true
