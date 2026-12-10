@@ -1,0 +1,99 @@
+---
+- name: Preconfig
+  hosts: demo
+  become: true
+  gather_facts: true
+  tasks:
+    - name: Проверить, что сервер работает на Ubuntu
+      assert:
+        that:
+          - ansible_facts['distribution'] == 'Ubuntu'
+        fail_msg: Этот playbook предназначен для Ubuntu
+
+    - name: Установить зависимости
+      apt:
+        name:
+          - ca-certificates
+          - python3-debian
+        state: present
+        update_cache: true
+        cache_valid_time: 86400
+        
+    - name: Создать каталог ключей APT
+      file:
+        path: /etc/apt/keyrings
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Скачать публичный ключ Docker
+      get_url:
+        url: https://download.docker.com/linux/ubuntu/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        owner: root
+        group: root
+        mode: "0644"
+    
+    - name: Определить архитектуру пакетов сервера
+      command: dpkg --print-architecture
+      register: docker_arch
+      changed_when: false
+
+    - name: Добавить официальный репозиторий Docker
+      deb822_repository:
+        name: docker
+        types:
+          - deb
+        uris:
+          - https://download.docker.com/linux/ubuntu
+        suites:
+          - "{{ ansible_facts['distribution_release'] }}"
+        components:
+          - stable
+        architectures:
+          - "{{ docker_arch.stdout }}"
+        signed_by: /etc/apt/keyrings/docker.asc
+        state: present
+
+    - name: Установить Docker и плагины
+      apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+        update_cache: true
+    
+    - name: Запустить Docker и включить автозапуск
+      systemd_service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Добавить пользователя подключения в группу docker
+      user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
+
+    - name: Переподключиться для применения новых групп
+      meta: reset_connection
+
+    - name: Проверить доступ пользователя к Docker
+      become: false
+      command: docker info
+      register: docker_info
+      changed_when: false
+
+    - name: Проверить наличие Docker Compose
+      become: false
+      command: docker compose version
+      register: compose_version
+      changed_when: false
+
+    - name: Показать версию Compose
+      debug:
+        var: compose_version.stdout
